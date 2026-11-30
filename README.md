@@ -43,7 +43,6 @@ Urban-Stay-Hub/
 │   ├── services/           # cloudinaryService, emailService
 │   ├── tests/api.test.js
 │   ├── utils/              # generateToken, documentStorage
-│   ├── .env.example
 │   └── server.js
 └── frontend/
     ├── public/
@@ -54,7 +53,6 @@ Urban-Stay-Hub/
     │   ├── pages/          # Properties, PropertyDetails, OwnerDashboard, AdminDashboard, Register, VerifyOTP, Login, ForgotPassword
     │   ├── services/api.js
     │   └── styles/features.css
-    ├── .env.example
     └── vite.config.js
 ```
 
@@ -70,9 +68,8 @@ Urban-Stay-Hub/
 ```bash
 cd backend
 npm install
-cp .env.example .env
 ```
-Edit `backend/.env` and set your `MONGODB_URI`, `JWT_SECRET`, and (optionally) SMTP, Cloudinary, and initial Admin credentials:
+Create `backend/.env` using the Environment Variables Reference below and set your `MONGODB_URI`, `JWT_SECRET`, and (optionally) SMTP, Cloudinary, and initial Admin credentials:
 ```bash
 # Optional: seed the admin account manually
 npm run seed:admin
@@ -80,13 +77,15 @@ npm run seed:admin
 # Start backend dev server (port 5000)
 npm run dev
 ```
-> **Note:** If `SMTP_*` is not configured, OTP codes are logged to the backend terminal for local testing. If `CLOUDINARY_*` is not configured, property images are stored locally under `backend/uploads/properties/`.
+> **Note:** If `SMTP_*` is not configured, OTP codes are logged to the backend terminal for local testing. If `CLOUDINARY_*` is not configured, property images are stored locally under `backend/uploads/<OwnerFolder>/image/`.
 
 ### 3. Frontend Setup
 ```bash
 cd frontend
 npm install
-cp .env.example .env
+```
+Create `frontend/.env` with `VITE_API_BASE_URL=http://localhost:5000/api`, then start the dev server:
+```bash
 npm run dev
 ```
 The frontend dev server runs on `http://localhost:5173`.
@@ -131,7 +130,7 @@ npm run build
 
 ### Backend (Render / Railway / Fly.io)
 1. Deploy the `backend/` folder with start command `npm start` (`node server.js`).
-2. Add all production environment variables from `backend/.env.example`, including:
+2. Add all production environment variables listed in the Environment Variables Reference above, including:
    - `MONGODB_URI` (MongoDB Atlas connection string with network access allowed for your host)
    - `JWT_SECRET`
    - `CORS_ORIGIN` set to your deployed frontend URL

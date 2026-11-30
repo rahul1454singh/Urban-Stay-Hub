@@ -26,7 +26,6 @@ dist-ssr
 # Env files & uploads
 .env
 .env.*
-!.env.example
 backend/uploads/
 uploads/
 ~$*
