@@ -3,11 +3,21 @@ import { useNavigate, Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { loginOwner } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 
 const Login = () => {
+  const { t } = useLanguage();
   const [formData, setFormData] = useState(() => {
-    const saved = sessionStorage.getItem('loginFormData');
-    return saved ? JSON.parse(saved) : { email: '', password: '' };
+    try {
+      const saved = sessionStorage.getItem('loginFormData');
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (parsed && typeof parsed === 'object') {
+        return { email: parsed.email || '', password: parsed.password || '' };
+      }
+    } catch {
+      // Ignore malformed session storage
+    }
+    return { email: '', password: '' };
   });
 
   useEffect(() => {
@@ -16,12 +26,13 @@ const Login = () => {
 
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  
+
   const navigate = useNavigate();
   const { login } = useAuth();
 
   const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleSubmit = async (e) => {
@@ -32,14 +43,12 @@ const Login = () => {
       const response = await loginOwner(formData);
       if (response.data.success) {
         sessionStorage.removeItem('loginFormData');
-        toast.success(response.data.message || 'Logged in successfully!');
-        // Save to context and localStorage
+        toast.success(response.data.message || t('auth.loginSuccess'));
         login(response.data.token, response.data.owner);
-        // Redirect to dashboard
-        navigate('/dashboard');
+        navigate(response.data.owner?.role === 'admin' ? '/admin' : '/dashboard');
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Login failed. Please try again.');
+      toast.error(err.response?.data?.message || t('auth.loginError'));
     } finally {
       setLoading(false);
     }
@@ -49,48 +58,48 @@ const Login = () => {
     <div className="auth-container">
       <div className="auth-card">
         <div className="auth-header">
-          <h2>Owner Login</h2>
-          <p>Access your property management dashboard</p>
+          <h2>{t('auth.loginTitle')}</h2>
+          <p>{t('auth.loginSubtitle')}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="auth-form">
           <div className="form-group">
-            <label htmlFor="loginEmail">Email Address</label>
-            <input 
+            <label htmlFor="loginEmail">{t('auth.emailLabel')}</label>
+            <input
               id="loginEmail"
-              type="email" 
-              name="email" 
+              type="email"
+              name="email"
               className="form-input"
-              
-              value={formData.email} 
-              onChange={handleChange} 
-              required 
+              value={formData.email}
+              onChange={handleChange}
+              required
             />
           </div>
 
           <div className="form-group">
-            <label htmlFor="loginPassword">Password</label>
+            <label htmlFor="loginPassword">{t('auth.passwordLabel')}</label>
             <div style={{ position: 'relative' }}>
-              <input 
+              <input
                 id="loginPassword"
-                type={showPassword ? "text" : "password"} 
-                name="password" 
+                type={showPassword ? 'text' : 'password'}
+                name="password"
                 className="form-input"
                 style={{ paddingRight: '40px', width: '100%', boxSizing: 'border-box' }}
-                value={formData.password} 
-                onChange={handleChange} 
-                required 
+                value={formData.password}
+                onChange={handleChange}
+                required
               />
-              <button 
+              <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                style={{ 
-                  position: 'absolute', 
-                  right: '10px', 
-                  top: '50%', 
-                  transform: 'translateY(-50%)', 
-                  background: 'none', 
-                  border: 'none', 
+                aria-label={showPassword ? t('auth.hide') : t('auth.show')}
+                style={{
+                  position: 'absolute',
+                  right: '10px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'none',
+                  border: 'none',
                   cursor: 'pointer',
                   padding: 0,
                   display: 'flex',
@@ -108,18 +117,18 @@ const Login = () => {
           </div>
 
           <div style={{ textAlign: 'right', marginTop: '-0.35rem' }}>
-            <Link to="/forgot-password" style={{ fontSize: '0.88rem', fontWeight: 500 }}>
-              Forgot Password?
+            <Link to="/forgot-password" className="auth-link" style={{ fontSize: '0.88rem', fontWeight: 500 }}>
+              {t('auth.forgotPasswordLink')}
             </Link>
           </div>
 
           <button type="submit" className="btn btn-primary" disabled={loading}>
-            {loading ? 'Logging in...' : 'Login'}
+            {loading ? t('auth.loggingIn') : t('auth.loginBtn')}
           </button>
         </form>
 
         <div className="auth-footer">
-          Don't have an account? <Link to="/register">Register here</Link>
+          {t('auth.noAccount')} <Link to="/register">{t('auth.registerHere')}</Link>
         </div>
       </div>
     </div>

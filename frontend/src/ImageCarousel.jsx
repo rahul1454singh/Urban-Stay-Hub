@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 
 const images = [
   '/images/hostel1.jpeg',
@@ -17,39 +17,39 @@ const ImageCarousel = () => {
   useEffect(() => {
     const timer = setInterval(() => {
       setCurrentIndex((prevIndex) => (prevIndex + 1) % images.length);
-    }, 3000); // Change image every 3 seconds
+    }, 3000);
 
     return () => clearInterval(timer);
   }, []);
 
   return (
-    <div className="carousel-container" style={{
-      width: '100%',
-      height: '100%',
-      minHeight: 'inherit',
-      position: 'relative',
-      borderRadius: '24px',
-      overflow: 'hidden',
-      boxShadow: '0 10px 30px rgba(0,0,0,0.05)',
-      border: '1px solid rgba(0,0,0,0.04)'
-    }}>
+    <div
+      className="carousel-container"
+      style={{
+        width: '100%',
+        height: '100%',
+        minHeight: 'inherit',
+        position: 'relative',
+        borderRadius: '22px',
+        overflow: 'hidden',
+        boxShadow: '0 22px 44px rgba(0, 0, 0, 0.35)',
+        border: '1px solid rgba(200, 155, 75, 0.35)'
+      }}
+    >
       {images.map((img, index) => (
         <div
-          key={index}
+          key={img}
           style={{
             position: 'absolute',
-            top: 0,
-            left: 0,
-            width: '100%',
-            height: '100%',
+            inset: 0,
             opacity: index === currentIndex ? 1 : 0,
             transition: 'opacity 1s ease-in-out',
             zIndex: index === currentIndex ? 1 : 0
           }}
         >
-          <img 
-            src={img} 
-            alt={`Hostel Room ${index + 1}`} 
+          <img
+            src={img}
+            alt={`Residence showcase ${index + 1}`}
             style={{
               width: '100%',
               height: '100%',
@@ -58,24 +58,43 @@ const ImageCarousel = () => {
           />
         </div>
       ))}
-      <div style={{
-        position: 'absolute',
-        bottom: '20px',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        display: 'flex',
-        gap: '8px',
-        zIndex: 2
-      }}>
+
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background:
+            'linear-gradient(to top, rgba(11, 19, 32, 0.56) 0%, rgba(11, 19, 32, 0.08) 45%, transparent 100%)',
+          pointerEvents: 'none',
+          zIndex: 2
+        }}
+      />
+
+      <div
+        style={{
+          position: 'absolute',
+          bottom: '18px',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          display: 'flex',
+          gap: '8px',
+          zIndex: 3
+        }}
+      >
         {images.map((_, index) => (
-          <div
+          <button
             key={index}
+            type="button"
+            aria-label={`Slide ${index + 1}`}
             onClick={() => setCurrentIndex(index)}
             style={{
-              width: index === currentIndex ? '24px' : '8px',
+              width: index === currentIndex ? '26px' : '8px',
               height: '8px',
-              borderRadius: '4px',
-              background: index === currentIndex ? '#fff' : 'rgba(255,255,255,0.5)',
+              borderRadius: '999px',
+              border: 'none',
+              padding: 0,
+              background: index === currentIndex ? '#e0ba72' : 'rgba(255, 255, 255, 0.55)',
               transition: 'all 0.3s ease',
               cursor: 'pointer'
             }}
@@ -87,5 +106,3 @@ const ImageCarousel = () => {
 };
 
 export default ImageCarousel;
-
-

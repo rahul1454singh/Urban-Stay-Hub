@@ -2,17 +2,28 @@ import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { registerOwner } from '../services/api';
+import { useLanguage } from '../context/LanguageContext';
 
 const Register = () => {
+  const { t } = useLanguage();
   const [formData, setFormData] = useState(() => {
-    const saved = sessionStorage.getItem('registerFormData');
-    return saved ? JSON.parse(saved) : {
+    const defaults = {
       fullName: '',
       email: '',
       phone: '',
       password: '',
       confirmPassword: ''
     };
+    try {
+      const saved = sessionStorage.getItem('registerFormData');
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (parsed && typeof parsed === 'object') {
+        return { ...defaults, ...parsed };
+      }
+    } catch {
+      // Ignore malformed session storage
+    }
+    return defaults;
   });
 
   useEffect(() => {
@@ -23,11 +34,12 @@ const Register = () => {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  
+
   const navigate = useNavigate();
 
   const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleFileChange = (e) => {
@@ -38,7 +50,7 @@ const Register = () => {
     e.preventDefault();
 
     if (formData.password !== formData.confirmPassword) {
-      return toast.error('Passwords do not match');
+      return toast.error(t('auth.passwordsMismatch'));
     }
 
     setLoading(true);
@@ -65,7 +77,7 @@ const Register = () => {
         navigate('/verify-otp', { state: { email: formData.email } });
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Registration failed. Please try again.');
+      toast.error(err.response?.data?.message || t('auth.registerError'));
     } finally {
       setLoading(false);
     }
@@ -75,78 +87,76 @@ const Register = () => {
     <div className="auth-container">
       <div className="auth-card">
         <div className="auth-header">
-          <h2>Create Owner Account</h2>
-          <p>Register to list and manage your properties</p>
+          <h2>{t('auth.registerTitle')}</h2>
+          <p>{t('auth.registerSubtitle')}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="auth-form">
           <div className="form-group">
-            <label htmlFor="fullName">Full Name</label>
-            <input 
+            <label htmlFor="fullName">{t('auth.fullNameLabel')}</label>
+            <input
               id="fullName"
-              type="text" 
-              name="fullName" 
+              type="text"
+              name="fullName"
               className="form-input"
-              
-              value={formData.fullName} 
-              onChange={handleChange} 
-              required 
-              minLength="2" 
+              value={formData.fullName}
+              onChange={handleChange}
+              required
+              minLength="2"
             />
           </div>
 
           <div className="form-group">
-            <label htmlFor="email">Email Address</label>
-            <input 
+            <label htmlFor="email">{t('auth.emailLabel')}</label>
+            <input
               id="email"
-              type="email" 
-              name="email" 
+              type="email"
+              name="email"
               className="form-input"
-              
-              value={formData.email} 
-              onChange={handleChange} 
-              required 
+              value={formData.email}
+              onChange={handleChange}
+              required
             />
           </div>
 
           <div className="form-group">
-            <label htmlFor="phone">Phone Number</label>
-            <input 
+            <label htmlFor="phone">{t('auth.phoneLabel')}</label>
+            <input
               id="phone"
-              type="tel" 
-              name="phone" 
+              type="tel"
+              name="phone"
               className="form-input"
-              
-              value={formData.phone} 
-              onChange={handleChange} 
-              required 
+              value={formData.phone}
+              onChange={handleChange}
+              required
             />
           </div>
 
           <div className="form-group">
-            <label htmlFor="password">Password</label>
+            <label htmlFor="password">{t('auth.passwordLabel')}</label>
             <div style={{ position: 'relative' }}>
-              <input 
+              <input
                 id="password"
-                type={showPassword ? "text" : "password"} 
-                name="password" 
+                type={showPassword ? 'text' : 'password'}
+                name="password"
                 className="form-input"
                 style={{ paddingRight: '40px', width: '100%', boxSizing: 'border-box' }}
-                value={formData.password} 
-                onChange={handleChange} 
-                required 
-                minLength="6" 
+                value={formData.password}
+                onChange={handleChange}
+                required
+                minLength="6"
               />
-              <button 
+              <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                style={{ 
-                  position: 'absolute', 
-                  right: '10px', 
-                  top: '50%', 
-                  transform: 'translateY(-50%)', 
-                  background: 'none', 
-                  border: 'none', 
+                aria-label={showPassword ? t('auth.hide') : t('auth.show')}
+                style={{
+                  position: 'absolute',
+                  right: '10px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'none',
+                  border: 'none',
                   cursor: 'pointer',
                   padding: 0,
                   display: 'flex',
@@ -164,29 +174,30 @@ const Register = () => {
           </div>
 
           <div className="form-group">
-            <label htmlFor="confirmPassword">Confirm Password</label>
+            <label htmlFor="confirmPassword">{t('auth.confirmPasswordLabel')}</label>
             <div style={{ position: 'relative' }}>
-              <input 
+              <input
                 id="confirmPassword"
-                type={showConfirmPassword ? "text" : "password"} 
-                name="confirmPassword" 
+                type={showConfirmPassword ? 'text' : 'password'}
+                name="confirmPassword"
                 className="form-input"
                 style={{ paddingRight: '40px', width: '100%', boxSizing: 'border-box' }}
-                value={formData.confirmPassword} 
-                onChange={handleChange} 
-                required 
-                minLength="6" 
+                value={formData.confirmPassword}
+                onChange={handleChange}
+                required
+                minLength="6"
               />
-              <button 
+              <button
                 type="button"
                 onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                style={{ 
-                  position: 'absolute', 
-                  right: '10px', 
-                  top: '50%', 
-                  transform: 'translateY(-50%)', 
-                  background: 'none', 
-                  border: 'none', 
+                aria-label={showConfirmPassword ? t('auth.hide') : t('auth.show')}
+                style={{
+                  position: 'absolute',
+                  right: '10px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'none',
+                  border: 'none',
                   cursor: 'pointer',
                   padding: 0,
                   display: 'flex',
@@ -204,27 +215,27 @@ const Register = () => {
           </div>
 
           <div className="form-group">
-            <label htmlFor="verificationDocument">Verification Document</label>
-            <input 
+            <label htmlFor="verificationDocument">{t('auth.verificationDocLabel')}</label>
+            <input
               id="verificationDocument"
-              type="file" 
-              name="verificationDocument" 
+              type="file"
+              name="verificationDocument"
               className="form-input"
               accept=".pdf,.jpg,.jpeg,.png"
-              onChange={handleFileChange} 
+              onChange={handleFileChange}
             />
-            <p style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '6px', fontFamily: '"Times New Roman", Times, serif' }}>
-              Note: Document like passport, citizenship, NID and only pdf/jpg/png
+            <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+              {t('auth.verificationDocNote')}
             </p>
           </div>
 
           <button type="submit" className="btn btn-primary" disabled={loading}>
-            {loading ? 'Creating Account...' : 'Register'}
+            {loading ? t('auth.creatingAccount') : t('auth.registerBtn')}
           </button>
         </form>
 
         <div className="auth-footer">
-          Already have an account? <Link to="/login">Login here</Link>
+          {t('auth.hasAccount')} <Link to="/login">{t('auth.loginHere')}</Link>
         </div>
       </div>
     </div>

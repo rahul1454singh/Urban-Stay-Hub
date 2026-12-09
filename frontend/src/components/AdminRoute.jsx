@@ -2,14 +2,14 @@ import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 const AdminRoute = () => {
-  const { owner, loading } = useAuth();
+  const { owner, loading, isLoggingOut } = useAuth();
 
   if (loading) {
     return <div className="page-loading">Loading authentication...</div>;
   }
 
   if (!owner) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={isLoggingOut ? '/' : '/login'} replace />;
   }
 
   if (owner.role !== 'admin') {

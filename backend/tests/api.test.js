@@ -24,6 +24,7 @@ const Owner = require('../models/Owner');
 const Verification = require('../models/Verification');
 const Property = require('../models/Property');
 const Enquiry = require('../models/Enquiry');
+const AdminMessage = require('../models/AdminMessage');
 const { removeVerificationDocument } = require('../utils/documentStorage');
 const { deletePropertyImages } = require('../services/cloudinaryService');
 
@@ -52,7 +53,8 @@ test.before(async () => {
     Owner.deleteMany({}),
     Verification.deleteMany({}),
     Property.deleteMany({}),
-    Enquiry.deleteMany({})
+    Enquiry.deleteMany({}),
+    AdminMessage.deleteMany({})
   ]);
 
   await new Promise((resolve) => {
@@ -92,7 +94,8 @@ test.after(async () => {
     Owner.deleteMany({}),
     Verification.deleteMany({}),
     Property.deleteMany({}),
-    Enquiry.deleteMany({})
+    Enquiry.deleteMany({}),
+    AdminMessage.deleteMany({})
   ]);
 
   await mongoose.connection.close();
@@ -429,6 +432,59 @@ test('Full End-to-End API, DB, Auth, Property, Search, Map, Enquiry, and Admin W
   });
   assert.equal(approveOwnerRes.status, 200);
   assert.equal(approveOwnerRes.body.owner.verificationStatus, 'approved');
+
+  // Admin owners list includes each owner's listed properties & facilities
+  const adminOwnersRes = await requestJson('/api/admin/owners', {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(adminOwnersRes.status, 200);
+  const owner1AdminCard = adminOwnersRes.body.owners.find((o) => o.id === owner1Id);
+  assert.ok(owner1AdminCard, 'Owner 1 should be listed for admin');
+  assert.equal(owner1AdminCard.properties.length, 2);
+  assert.ok(owner1AdminCard.properties.some((p) => p.facilities.includes('WiFi')));
+
+  // Visitor support/scam message to Admin + admin message management
+  const createSupportRes = await requestJson('/api/admin/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      senderName: 'Ramesh Visitor',
+      senderEmail: 'ramesh@example.com',
+      senderPhone: '+977 9800001111',
+      subject: 'Suspicious listing check',
+      message: 'Please verify if this listing is genuine before I visit.'
+    })
+  });
+  assert.equal(createSupportRes.status, 201);
+  const adminMsgId = createSupportRes.body.adminMessage._id;
+
+  const ownerForbiddenMsgs = await requestJson('/api/admin/messages', {
+    headers: { Authorization: `Bearer ${owner2Token}` }
+  });
+  assert.equal(ownerForbiddenMsgs.status, 403);
+
+  const adminMsgsRes = await requestJson('/api/admin/messages', {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(adminMsgsRes.status, 200);
+  assert.equal(adminMsgsRes.body.messages.length, 1);
+
+  const replyMsgRes = await requestJson(`/api/admin/messages/${adminMsgId}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`
+    },
+    body: JSON.stringify({ adminReply: 'We are reviewing this listing now.' })
+  });
+  assert.equal(replyMsgRes.status, 200);
+  assert.equal(replyMsgRes.body.adminMessage.status, 'resolved');
+
+  const delMsgRes = await requestJson(`/api/admin/messages/${adminMsgId}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(delMsgRes.status, 200);
 
   const reportsListRes = await requestJson('/api/admin/reports', {
     headers: { Authorization: `Bearer ${adminToken}` }

@@ -141,7 +141,69 @@ const sendEnquiryNotificationEmail = async ({ ownerEmail, ownerName, propertyTit
   }
 };
 
+const sendAdminSupportEmail = async ({ senderName, senderEmail, senderPhone, subject, message }) => {
+  const cfg = getSmtpConfig();
+  if (!cfg) return false;
+
+  const recipient = (process.env.ADMIN_EMAIL || cfg.from || '').trim();
+  if (!recipient) return false;
+
+  try {
+    const result = await sendWithRetry({
+      to: recipient,
+      subject: `[Admin Support] ${subject || 'Visitor Message'} - Urban Stay Hub`,
+      text: `New message from ${senderName} (${senderEmail}${senderPhone ? `, ${senderPhone}` : ''}):\n\nSubject: ${subject}\n\n${message}`,
+      html: `
+        <div style="font-family: Arial, sans-serif; padding: 20px; max-width: 560px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px;">
+          <h2 style="color: #1e293b;">New Visitor Support / Scam Message</h2>
+          <div style="background: #f8fafc; padding: 14px; border-radius: 8px; margin: 14px 0;">
+            <p style="margin: 4px 0;"><strong>From:</strong> ${senderName}</p>
+            <p style="margin: 4px 0;"><strong>Email:</strong> ${senderEmail}</p>
+            ${senderPhone ? `<p style="margin: 4px 0;"><strong>Phone:</strong> ${senderPhone}</p>` : ''}
+            <p style="margin: 4px 0;"><strong>Subject:</strong> ${subject || 'Support / Scam Report'}</p>
+            <p style="margin: 8px 0 0;"><strong>Message:</strong><br/>${message}</p>
+          </div>
+          <p style="color: #64748b; font-size: 13px;">Open the Admin Dashboard Messages tab to view and respond.</p>
+        </div>
+      `
+    });
+    return result.sent;
+  } catch (error) {
+    console.error('⚠️ Non-fatal admin support email error:', error.message);
+    return false;
+  }
+};
+
+const sendAdminReplyEmail = async ({ to, senderName, originalMessage, reply }) => {
+  if (!getSmtpConfig() || !to) return false;
+
+  try {
+    const result = await sendWithRetry({
+      to,
+      subject: 'Reply from Urban Stay Hub Support',
+      text: `Hello ${senderName},\n\nThank you for contacting Urban Stay Hub.\n\nOur response:\n${reply}\n\nYour original message:\n"${originalMessage}"`,
+      html: `
+        <div style="font-family: Arial, sans-serif; padding: 20px; max-width: 560px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px;">
+          <h2 style="color: #1e293b;">Urban Stay Hub Support Reply</h2>
+          <p>Hello <strong>${senderName}</strong>,</p>
+          <p>Thank you for reaching out to us. Here is our response:</p>
+          <div style="background: #f0fdf4; border: 1px solid #bbf7d0; padding: 14px; border-radius: 8px; margin: 14px 0;">
+            <p style="margin: 0; color: #166534;">${reply}</p>
+          </div>
+          <p style="color: #64748b; font-size: 13px;"><strong>Your message:</strong> "${originalMessage}"</p>
+        </div>
+      `
+    });
+    return result.sent;
+  } catch (error) {
+    console.error('⚠️ Non-fatal admin reply email error:', error.message);
+    return false;
+  }
+};
+
 module.exports = {
   sendOTPEmail,
-  sendEnquiryNotificationEmail
+  sendEnquiryNotificationEmail,
+  sendAdminSupportEmail,
+  sendAdminReplyEmail
 };

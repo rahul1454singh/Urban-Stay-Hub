@@ -107,5 +107,9 @@ export const getReportedProperties = async () => await api.get('/admin/reports')
 export const handleReportedProperty = async (propertyId, action) => {
   return await api.patch(`/admin/reports/${propertyId}`, { action });
 };
+export const sendAdminMessage = async (data) => await api.post('/admin/messages', data);
+export const getAdminMessages = async () => await api.get('/admin/messages');
+export const updateAdminMessage = async (id, data) => await api.patch(`/admin/messages/${id}`, data);
+export const deleteAdminMessage = async (id) => await api.delete(`/admin/messages/${id}`);
 
 export default api;

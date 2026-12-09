@@ -3,17 +3,19 @@ import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { verifyOTP, resendOTP } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 
 const VerifyOTP = () => {
+  const { t } = useLanguage();
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(60); // 60 seconds countdown
-  
+  const [timeLeft, setTimeLeft] = useState(60);
+
   const location = useLocation();
   const navigate = useNavigate();
   const { login } = useAuth();
-  
+
   const email = location.state?.email || sessionStorage.getItem('pendingVerifyEmail');
 
   useEffect(() => {
@@ -29,6 +31,7 @@ const VerifyOTP = () => {
       }, 1000);
       return () => clearInterval(timerId);
     }
+    return undefined;
   }, [timeLeft]);
 
   const handleSubmit = async (e) => {
@@ -39,13 +42,12 @@ const VerifyOTP = () => {
       const response = await verifyOTP({ email, otp });
       if (response.data.success) {
         sessionStorage.removeItem('pendingVerifyEmail');
-        toast.success(response.data.message || 'Account verified successfully!');
-        // Auto-login the user and redirect to dashboard
+        toast.success(response.data.message || t('auth.verifySuccess'));
         login(response.data.token, response.data.owner);
         navigate('/dashboard');
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Verification failed. Please check your OTP.');
+      toast.error(err.response?.data?.message || t('auth.verifyError'));
     } finally {
       setLoading(false);
     }
@@ -60,12 +62,12 @@ const VerifyOTP = () => {
         if (response.data.emailSent === false) {
           toast(response.data.message, { icon: '⚠️' });
         } else {
-          toast.success(response.data.message || 'A new OTP has been sent.');
+          toast.success(response.data.message || t('auth.resendSuccess'));
         }
-        setTimeLeft(60); // Reset the timer
+        setTimeLeft(60);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to resend OTP.');
+      toast.error(err.response?.data?.message || t('auth.resendError'));
     } finally {
       setResending(false);
     }
@@ -75,55 +77,51 @@ const VerifyOTP = () => {
     <div className="auth-container">
       <div className="auth-card">
         <div className="auth-header">
-          <h2>Verify Your Email</h2>
+          <h2>{t('auth.verifyTitle')}</h2>
           <p>
-            We've sent a 6-digit code to <strong>{email}</strong>
+            {t('auth.verifySubtitle')} <strong>{email}</strong>
           </p>
         </div>
-        
+
         <form onSubmit={handleSubmit} className="auth-form">
           <div className="form-group">
-            <label htmlFor="otp">Enter Verification Code</label>
-            <input 
+            <label htmlFor="otp">{t('auth.enterOtp')}</label>
+            <input
               id="otp"
-              type="text" 
+              type="text"
               inputMode="numeric"
               className="form-input otp-input"
-              
-              value={otp} 
-              onChange={(e) => setOtp(e.target.value)} 
-              required 
+              value={otp}
+              onChange={(e) => setOtp(e.target.value)}
+              required
               maxLength="6"
               pattern="\d{6}"
-              title="Please enter a 6 digit number"
               autoFocus
             />
           </div>
 
           <button type="submit" className="btn btn-primary" disabled={loading}>
-            {loading ? 'Verifying...' : 'Verify & Continue'}
+            {loading ? t('auth.verifying') : t('auth.verifyBtn')}
           </button>
         </form>
 
         <div className="resend-section">
           {timeLeft > 0 ? (
-            <span className="timer-badge">
-              ⏳ Resend available in {timeLeft}s
-            </span>
+            <span className="timer-badge">{t('auth.resendIn', { seconds: timeLeft })}</span>
           ) : (
-            <button 
-              type="button" 
+            <button
+              type="button"
               className="btn-resend"
-              onClick={handleResend} 
-              disabled={resending} 
+              onClick={handleResend}
+              disabled={resending}
             >
-              {resending ? 'Sending OTP...' : '🔄 Resend Code'}
+              {resending ? t('auth.sendingOtp') : t('auth.resendCode')}
             </button>
           )}
         </div>
 
         <div className="auth-footer">
-          Entered wrong email? <Link to="/register">Register again</Link>
+          {t('auth.wrongEmail')} <Link to="/register">{t('auth.registerAgain')}</Link>
         </div>
       </div>
     </div>

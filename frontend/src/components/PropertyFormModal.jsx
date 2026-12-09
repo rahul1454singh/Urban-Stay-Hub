@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { toast } from 'react-hot-toast';
 import {
   PROPERTY_TYPES,
@@ -7,9 +8,11 @@ import {
   FACILITIES_LIST
 } from '../constants/propertyOptions';
 import { createProperty, updateProperty, resolveImageUrl } from '../services/api';
+import { useLanguage } from '../context/LanguageContext';
 import LocationPickerMap from './LocationPickerMap';
 
 const PropertyFormModal = ({ isOpen = true, onClose, onSaved, editingProperty }) => {
+  const { t, translateOption } = useLanguage();
   const isEdit = Boolean(editingProperty);
 
   const [formData, setFormData] = useState(() => ({
@@ -47,6 +50,24 @@ const PropertyFormModal = ({ isOpen = true, onClose, onSaved, editingProperty })
     };
   }, []);
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !submitting) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose, submitting]);
+
   if (!isOpen) return null;
 
   const handleChange = (e) => {
@@ -73,7 +94,7 @@ const PropertyFormModal = ({ isOpen = true, onClose, onSaved, editingProperty })
     const selected = Array.from(e.target.files || []);
     const totalCount = existingImages.length + newFiles.length + selected.length;
     if (totalCount > 8) {
-      toast.error('You can upload a maximum of 8 images per property.');
+      toast.error(t('propertyForm.maxImagesError'));
       return;
     }
 
@@ -81,11 +102,11 @@ const PropertyFormModal = ({ isOpen = true, onClose, onSaved, editingProperty })
     const previews = [];
     for (const file of selected) {
       if (!['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(file.type)) {
-        toast.error(`${file.name}: Only JPG, JPEG, PNG, and WEBP images are allowed.`);
+        toast.error(t('propertyForm.invalidTypeError', { name: file.name }));
         continue;
       }
       if (file.size > 5 * 1024 * 1024) {
-        toast.error(`${file.name}: Exceeds 5MB file size limit.`);
+        toast.error(t('propertyForm.maxSizeError', { name: file.name }));
         continue;
       }
       validFiles.push(file);
@@ -105,7 +126,7 @@ const PropertyFormModal = ({ isOpen = true, onClose, onSaved, editingProperty })
 
   const removeExistingImage = (img) => {
     if (existingImages.length + newFiles.length <= 1) {
-      toast.error('A property must keep at least one image.');
+      toast.error(t('propertyForm.keepOneImageError'));
       return;
     }
     setExistingImages((prev) => prev.filter((item) => item._id !== img._id));
@@ -116,13 +137,13 @@ const PropertyFormModal = ({ isOpen = true, onClose, onSaved, editingProperty })
     e.preventDefault();
 
     if (formData.title.trim().length < 3) {
-      return toast.error('Property title must be at least 3 characters.');
+      return toast.error(t('propertyForm.minTitleError'));
     }
     if (formData.description.trim().length < 10) {
-      return toast.error('Description must be at least 10 characters.');
+      return toast.error(t('propertyForm.minDescError'));
     }
     if (existingImages.length + newFiles.length === 0) {
-      return toast.error('Please upload at least one property image.');
+      return toast.error(t('propertyForm.requireImageError'));
     }
 
     setSubmitting(true);
@@ -164,285 +185,303 @@ const PropertyFormModal = ({ isOpen = true, onClose, onSaved, editingProperty })
         onClose();
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to save property.');
+      toast.error(err.response?.data?.message || t('propertyForm.saveError'));
     } finally {
       setSubmitting(false);
     }
   };
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-dialog modal-lg" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <h3>{isEdit ? 'Edit Property Listing' : 'Add New Property'}</h3>
-            <p>Provide accurate details and photos so tenants can find your stay.</p>
+            <h3>{isEdit ? t('propertyForm.editTitle') : t('propertyForm.addTitle')}</h3>
+            <p>{t('propertyForm.subtitle')}</p>
           </div>
-          <button type="button" className="modal-close-btn" onClick={onClose} aria-label="Close">
+          <button
+            type="button"
+            className="modal-close-btn"
+            onClick={onClose}
+            aria-label={t('common.close')}
+          >
             ✕
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="modal-body property-form">
-          <div className="form-grid-2">
-            <div className="form-group">
-              <label htmlFor="propTitle">Property Title *</label>
-              <input
-                id="propTitle"
-                name="title"
-                className="form-input"
-                placeholder="e.g., Sunny 2BHK Flat near Patan Dhoka"
-                value={formData.title}
-                onChange={handleChange}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="propType">Property Type *</label>
-              <select
-                id="propType"
-                name="propertyType"
-                className="form-input"
-                value={formData.propertyType}
-                onChange={handleChange}
-              >
-                {PROPERTY_TYPES.map((t) => (
-                  <option key={t} value={t}>{t}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="form-grid-3">
-            <div className="form-group">
-              <label htmlFor="monthlyRent">Monthly Rent (NPR) *</label>
-              <input
-                id="monthlyRent"
-                type="number"
-                min="0"
-                name="monthlyRent"
-                className="form-input"
-                placeholder="e.g., 15000"
-                value={formData.monthlyRent}
-                onChange={handleChange}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="propCity">City / District *</label>
-              <input
-                id="propCity"
-                name="city"
-                className="form-input"
-                placeholder="e.g., Kathmandu"
-                value={formData.city}
-                onChange={handleChange}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="propAddress">Full Address / Area *</label>
-              <input
-                id="propAddress"
-                name="address"
-                className="form-input"
-                placeholder="e.g., Baneshwor, Ward 10"
-                value={formData.address}
-                onChange={handleChange}
-                required
-              />
-            </div>
-          </div>
-
-          <div className="form-grid-4">
-            <div className="form-group">
-              <label htmlFor="propRooms">Rooms *</label>
-              <input
-                id="propRooms"
-                type="number"
-                min="1"
-                name="rooms"
-                className="form-input"
-                value={formData.rooms}
-                onChange={handleChange}
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="propBathrooms">Bathrooms</label>
-              <input
-                id="propBathrooms"
-                type="number"
-                min="0"
-                name="bathrooms"
-                className="form-input"
-                value={formData.bathrooms}
-                onChange={handleChange}
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="propArea">Area (sq. ft.)</label>
-              <input
-                id="propArea"
-                type="number"
-                min="0"
-                name="areaSqFt"
-                className="form-input"
-                placeholder="Optional"
-                value={formData.areaSqFt}
-                onChange={handleChange}
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="propFurnishing">Furnishing</label>
-              <select
-                id="propFurnishing"
-                name="furnishing"
-                className="form-input"
-                value={formData.furnishing}
-                onChange={handleChange}
-              >
-                {FURNISHING_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>{opt}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="form-grid-2">
-            <div className="form-group">
-              <label htmlFor="preferredTenant">Preferred Tenant</label>
-              <select
-                id="preferredTenant"
-                name="preferredTenant"
-                className="form-input"
-                value={formData.preferredTenant}
-                onChange={handleChange}
-              >
-                {TENANT_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>{opt}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="form-group" style={{ justifyContent: 'flex-end' }}>
-              <label className="checkbox-inline">
+        <form onSubmit={handleSubmit} className="modal-form">
+          <div className="modal-body property-form">
+            <div className="form-grid-2">
+              <div className="form-group">
+                <label htmlFor="propTitle">{t('propertyForm.titleLabel')}</label>
                 <input
-                  type="checkbox"
-                  name="isAvailable"
-                  checked={formData.isAvailable}
+                  id="propTitle"
+                  name="title"
+                  className="form-input"
+                  placeholder={t('propertyForm.titlePlaceholder')}
+                  value={formData.title}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="propType">{t('propertyForm.typeLabel')}</label>
+                <select
+                  id="propType"
+                  name="propertyType"
+                  className="form-input"
+                  value={formData.propertyType}
+                  onChange={handleChange}
+                >
+                  {PROPERTY_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {translateOption('propertyTypes', type)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="form-grid-3">
+              <div className="form-group">
+                <label htmlFor="monthlyRent">{t('propertyForm.rentLabel')}</label>
+                <input
+                  id="monthlyRent"
+                  type="number"
+                  min="0"
+                  name="monthlyRent"
+                  className="form-input"
+                  placeholder={t('propertyForm.rentPlaceholder')}
+                  value={formData.monthlyRent}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="propCity">{t('propertyForm.cityLabel')}</label>
+                <input
+                  id="propCity"
+                  name="city"
+                  className="form-input"
+                  placeholder={t('propertyForm.cityPlaceholder')}
+                  value={formData.city}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="propAddress">{t('propertyForm.addressLabel')}</label>
+                <input
+                  id="propAddress"
+                  name="address"
+                  className="form-input"
+                  placeholder={t('propertyForm.addressPlaceholder')}
+                  value={formData.address}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="form-grid-4">
+              <div className="form-group">
+                <label htmlFor="propRooms">{t('propertyForm.roomsLabel')}</label>
+                <input
+                  id="propRooms"
+                  type="number"
+                  min="1"
+                  name="rooms"
+                  className="form-input"
+                  value={formData.rooms}
+                  onChange={handleChange}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="propBathrooms">{t('propertyForm.bathroomsLabel')}</label>
+                <input
+                  id="propBathrooms"
+                  type="number"
+                  min="0"
+                  name="bathrooms"
+                  className="form-input"
+                  value={formData.bathrooms}
                   onChange={handleChange}
                 />
-                <span>Available for immediate rent / booking</span>
-              </label>
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="propDescription">Description *</label>
-            <textarea
-              id="propDescription"
-              name="description"
-              className="form-input"
-              rows="4"
-              placeholder="Describe room layout, neighborhood, rules, water/electricity schedule, and nearby landmarks..."
-              value={formData.description}
-              onChange={handleChange}
-              required
-            />
-          </div>
-
-          <div className="form-group">
-            <label>Facilities & Amenities</label>
-            <div className="facilities-selector">
-              {FACILITIES_LIST.map((facility) => {
-                const active = formData.facilities.includes(facility);
-                return (
-                  <button
-                    key={facility}
-                    type="button"
-                    className={`facility-chip-btn ${active ? 'active' : ''}`}
-                    onClick={() => toggleFacility(facility)}
-                  >
-                    {active ? '✓ ' : '+ '}
-                    {facility}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label>Pin Location on Map</label>
-            <LocationPickerMap
-              lat={formData.lat}
-              lng={formData.lng}
-              city={formData.city}
-              address={formData.address}
-              onChange={({ lat, lng }) => setFormData((prev) => ({ ...prev, lat, lng }))}
-            />
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="propImages">Property Photos * (Up to 8 images, max 5MB each)</label>
-            <input
-              id="propImages"
-              type="file"
-              accept=".jpg,.jpeg,.png,.webp"
-              multiple
-              className="form-input"
-              onChange={handleFileSelect}
-            />
-
-            {(existingImages.length > 0 || newPreviews.length > 0) && (
-              <div className="image-preview-grid">
-                {existingImages.map((img) => (
-                  <div key={img._id} className="image-preview-item">
-                    <img src={resolveImageUrl(img.url)} alt="Existing property" />
-                    <button
-                      type="button"
-                      className="preview-remove-btn"
-                      onClick={() => removeExistingImage(img)}
-                      title="Remove image"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-                {newPreviews.map((src, idx) => (
-                  <div key={src} className="image-preview-item">
-                    <img src={src} alt={`New upload ${idx + 1}`} />
-                    <button
-                      type="button"
-                      className="preview-remove-btn"
-                      onClick={() => removeNewFile(idx)}
-                      title="Remove image"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
               </div>
-            )}
+
+              <div className="form-group">
+                <label htmlFor="propArea">{t('propertyForm.areaLabel')}</label>
+                <input
+                  id="propArea"
+                  type="number"
+                  min="0"
+                  name="areaSqFt"
+                  className="form-input"
+                  placeholder={t('common.optional')}
+                  value={formData.areaSqFt}
+                  onChange={handleChange}
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="propFurnishing">{t('propertyForm.furnishingLabel')}</label>
+                <select
+                  id="propFurnishing"
+                  name="furnishing"
+                  className="form-input"
+                  value={formData.furnishing}
+                  onChange={handleChange}
+                >
+                  {FURNISHING_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {translateOption('furnishing', opt)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="form-grid-2">
+              <div className="form-group">
+                <label htmlFor="preferredTenant">{t('propertyForm.preferredTenantLabel')}</label>
+                <select
+                  id="preferredTenant"
+                  name="preferredTenant"
+                  className="form-input"
+                  value={formData.preferredTenant}
+                  onChange={handleChange}
+                >
+                  {TENANT_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {translateOption('tenants', opt)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-group" style={{ justifyContent: 'flex-end' }}>
+                <label className="checkbox-inline">
+                  <input
+                    type="checkbox"
+                    name="isAvailable"
+                    checked={formData.isAvailable}
+                    onChange={handleChange}
+                  />
+                  <span>{t('propertyForm.availableCheckbox')}</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="propDescription">{t('propertyForm.descriptionLabel')}</label>
+              <textarea
+                id="propDescription"
+                name="description"
+                className="form-input"
+                rows="4"
+                placeholder={t('propertyForm.descriptionPlaceholder')}
+                value={formData.description}
+                onChange={handleChange}
+                required
+              />
+            </div>
+
+            <div className="form-group">
+              <label>{t('propertyForm.facilitiesLabel')}</label>
+              <div className="facilities-selector">
+                {FACILITIES_LIST.map((facility) => {
+                  const active = formData.facilities.includes(facility);
+                  return (
+                    <button
+                      key={facility}
+                      type="button"
+                      className={`facility-chip-btn ${active ? 'active' : ''}`}
+                      onClick={() => toggleFacility(facility)}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {translateOption('facilities', facility)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label>{t('propertyForm.pinLocationLabel')}</label>
+              <LocationPickerMap
+                lat={formData.lat}
+                lng={formData.lng}
+                city={formData.city}
+                address={formData.address}
+                onChange={({ lat, lng }) => setFormData((prev) => ({ ...prev, lat, lng }))}
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="propImages">{t('propertyForm.photosLabel')}</label>
+              <input
+                id="propImages"
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp"
+                multiple
+                className="form-input"
+                onChange={handleFileSelect}
+              />
+
+              {(existingImages.length > 0 || newPreviews.length > 0) && (
+                <div className="image-preview-grid">
+                  {existingImages.map((img) => (
+                    <div key={img._id} className="image-preview-item">
+                      <img src={resolveImageUrl(img.url)} alt="Existing property" />
+                      <button
+                        type="button"
+                        className="preview-remove-btn"
+                        onClick={() => removeExistingImage(img)}
+                        aria-label={t('common.delete')}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                  {newPreviews.map((src, idx) => (
+                    <div key={src} className="image-preview-item">
+                      <img src={src} alt={`Upload ${idx + 1}`} />
+                      <button
+                        type="button"
+                        className="preview-remove-btn"
+                        onClick={() => removeNewFile(idx)}
+                        aria-label={t('common.delete')}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="modal-footer">
             <button type="button" className="btn btn-secondary" style={{ width: 'auto' }} onClick={onClose}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button type="submit" className="btn btn-primary" style={{ width: 'auto' }} disabled={submitting}>
-              {submitting ? 'Saving...' : isEdit ? 'Save Changes' : 'Publish Property'}
+              {submitting
+                ? t('propertyForm.saving')
+                : isEdit
+                ? t('propertyForm.saveChanges')
+                : t('propertyForm.publishProperty')}
             </button>
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

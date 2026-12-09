@@ -2,8 +2,10 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { forgotPassword, resetPassword } from '../services/api';
+import { useLanguage } from '../context/LanguageContext';
 
 const ForgotPassword = () => {
+  const { t } = useLanguage();
   const [step, setStep] = useState(1);
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
@@ -16,7 +18,7 @@ const ForgotPassword = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (timeLeft <= 0) return;
+    if (timeLeft <= 0) return undefined;
     const timer = setInterval(() => {
       setTimeLeft((prev) => prev - 1);
     }, 1000);
@@ -38,7 +40,7 @@ const ForgotPassword = () => {
         setTimeLeft(60);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Unable to send reset code');
+      toast.error(err.response?.data?.message || t('auth.otpSendError'));
     } finally {
       setLoading(false);
     }
@@ -47,7 +49,7 @@ const ForgotPassword = () => {
   const handleResetSubmit = async (e) => {
     e.preventDefault();
     if (newPassword !== confirmPassword) {
-      return toast.error('Passwords do not match');
+      return toast.error(t('auth.passwordsMismatch'));
     }
 
     setLoading(true);
@@ -58,7 +60,7 @@ const ForgotPassword = () => {
         navigate('/login');
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to reset password');
+      toast.error(err.response?.data?.message || t('auth.resetError'));
     } finally {
       setLoading(false);
     }
@@ -68,18 +70,18 @@ const ForgotPassword = () => {
     <div className="auth-container">
       <div className="auth-card">
         <div className="auth-header">
-          <h2>{step === 1 ? 'Forgot Password' : 'Reset Your Password'}</h2>
+          <h2>{step === 1 ? t('auth.forgotTitle') : t('auth.resetTitle')}</h2>
           <p>
             {step === 1
-              ? 'Enter your registered email to receive a 6-digit reset OTP'
-              : `Enter the OTP sent to ${email} and choose a new password`}
+              ? t('auth.forgotSubtitle')
+              : t('auth.resetSubtitle', { email })}
           </p>
         </div>
 
         {step === 1 ? (
           <form onSubmit={handleRequestOTP} className="auth-form">
             <div className="form-group">
-              <label htmlFor="resetEmail">Registered Email</label>
+              <label htmlFor="resetEmail">{t('auth.registeredEmail')}</label>
               <input
                 id="resetEmail"
                 type="email"
@@ -91,13 +93,13 @@ const ForgotPassword = () => {
             </div>
 
             <button type="submit" className="btn btn-primary" disabled={loading}>
-              {loading ? 'Sending OTP...' : 'Send Reset OTP'}
+              {loading ? t('auth.sendingOtp') : t('auth.sendResetOtp')}
             </button>
           </form>
         ) : (
           <form onSubmit={handleResetSubmit} className="auth-form">
             <div className="form-group">
-              <label htmlFor="resetOtp">6-Digit OTP</label>
+              <label htmlFor="resetOtp">{t('auth.sixDigitOtp')}</label>
               <input
                 id="resetOtp"
                 type="text"
@@ -112,7 +114,7 @@ const ForgotPassword = () => {
             </div>
 
             <div className="form-group">
-              <label htmlFor="newPassword">New Password</label>
+              <label htmlFor="newPassword">{t('auth.newPassword')}</label>
               <div style={{ position: 'relative' }}>
                 <input
                   id="newPassword"
@@ -129,13 +131,13 @@ const ForgotPassword = () => {
                   onClick={() => setShowPassword(!showPassword)}
                   className="password-toggle-text-btn"
                 >
-                  {showPassword ? 'Hide' : 'Show'}
+                  {showPassword ? t('auth.hide') : t('auth.show')}
                 </button>
               </div>
             </div>
 
             <div className="form-group">
-              <label htmlFor="confirmNewPassword">Confirm New Password</label>
+              <label htmlFor="confirmNewPassword">{t('auth.confirmNewPassword')}</label>
               <input
                 id="confirmNewPassword"
                 type={showPassword ? 'text' : 'password'}
@@ -148,15 +150,15 @@ const ForgotPassword = () => {
             </div>
 
             <button type="submit" className="btn btn-primary" disabled={loading}>
-              {loading ? 'Updating Password...' : 'Reset Password'}
+              {loading ? t('auth.updatingPassword') : t('auth.resetPasswordBtn')}
             </button>
 
             <div className="resend-section">
               {timeLeft > 0 ? (
-                <span className="timer-badge">⏳ Resend available in {timeLeft}s</span>
+                <span className="timer-badge">{t('auth.resendIn', { seconds: timeLeft })}</span>
               ) : (
                 <button type="button" className="btn-resend" onClick={handleRequestOTP} disabled={loading}>
-                  🔄 Resend Reset OTP
+                  {t('auth.resendResetOtp')}
                 </button>
               )}
             </div>
@@ -164,7 +166,7 @@ const ForgotPassword = () => {
         )}
 
         <div className="auth-footer">
-          Remembered your password? <Link to="/login">Back to Login</Link>
+          {t('auth.rememberedPassword')} <Link to="/login">{t('auth.backToLogin')}</Link>
         </div>
       </div>
     </div>

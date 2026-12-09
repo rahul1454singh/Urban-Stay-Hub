@@ -1,8 +1,12 @@
 const Owner = require('../models/Owner');
 const Property = require('../models/Property');
 const Enquiry = require('../models/Enquiry');
+const AdminMessage = require('../models/AdminMessage');
 const { resolveVerificationDocumentPath } = require('../utils/documentStorage');
 const { deletePropertyImages } = require('../services/cloudinaryService');
+const { sendAdminSupportEmail, sendAdminReplyEmail } = require('../services/emailService');
+
+const NON_ADMIN_FILTER = { role: { $ne: 'admin' } };
 
 // @desc    Get platform statistics for admin dashboard
 // @route   GET /api/admin/stats
@@ -17,16 +21,23 @@ const getPlatformStats = async (req, res, next) => {
       totalProperties,
       availableProperties,
       flaggedProperties,
-      totalEnquiries
+      totalEnquiries,
+      totalAdminMessages,
+      unreadAdminMessages
     ] = await Promise.all([
-      Owner.countDocuments({ role: 'owner' }),
-      Owner.countDocuments({ role: 'owner', verificationStatus: 'pending' }),
-      Owner.countDocuments({ role: 'owner', verificationStatus: 'approved' }),
-      Owner.countDocuments({ role: 'owner', verificationStatus: 'rejected' }),
+      Owner.countDocuments(NON_ADMIN_FILTER),
+      Owner.countDocuments({
+        ...NON_ADMIN_FILTER,
+        $or: [{ verificationStatus: 'pending' }, { verificationStatus: { $exists: false } }]
+      }),
+      Owner.countDocuments({ ...NON_ADMIN_FILTER, verificationStatus: 'approved' }),
+      Owner.countDocuments({ ...NON_ADMIN_FILTER, verificationStatus: 'rejected' }),
       Property.countDocuments(),
       Property.countDocuments({ isAvailable: true }),
       Property.countDocuments({ isFlagged: true }),
-      Enquiry.countDocuments()
+      Enquiry.countDocuments(),
+      AdminMessage.countDocuments(),
+      AdminMessage.countDocuments({ status: 'new' })
     ]);
 
     res.status(200).json({
@@ -39,7 +50,9 @@ const getPlatformStats = async (req, res, next) => {
         totalProperties,
         availableProperties,
         flaggedProperties,
-        totalEnquiries
+        totalEnquiries,
+        totalAdminMessages,
+        unreadAdminMessages
       }
     });
   } catch (error) {
@@ -47,38 +60,68 @@ const getPlatformStats = async (req, res, next) => {
   }
 };
 
-// @desc    List registered owners (excluding passwords & raw document paths)
+// @desc    List registered owners (with their listed properties & facilities)
 // @route   GET /api/admin/owners
 // @access  Private (Admin)
 const getAllOwners = async (req, res, next) => {
   try {
     const { verificationStatus } = req.query;
-    const filter = { role: 'owner' };
-    if (verificationStatus && ['pending', 'approved', 'rejected'].includes(verificationStatus)) {
+    const filter = { ...NON_ADMIN_FILTER };
+    if (verificationStatus === 'pending') {
+      filter.$or = [{ verificationStatus: 'pending' }, { verificationStatus: { $exists: false } }];
+    } else if (verificationStatus && ['approved', 'rejected'].includes(verificationStatus)) {
       filter.verificationStatus = verificationStatus;
     }
 
-    const owners = await Owner.find(filter)
-      .select('-password')
-      .sort({ createdAt: -1 });
-
-    const propertyCounts = await Property.aggregate([
-      { $group: { _id: '$owner', count: { $sum: 1 } } }
+    const [owners, allProperties] = await Promise.all([
+      Owner.find(filter).select('-password').sort({ createdAt: -1 }),
+      Property.find({}).sort({ createdAt: -1 })
     ]);
-    const countMap = new Map(propertyCounts.map((item) => [item._id.toString(), item.count]));
 
-    const formattedOwners = owners.map((owner) => ({
-      id: owner._id,
-      fullName: owner.fullName,
-      email: owner.email,
-      phone: owner.phone,
-      isVerified: owner.isVerified,
-      verificationStatus: owner.verificationStatus,
-      verificationNote: owner.verificationNote || '',
-      hasDocument: Boolean(owner.documentReference),
-      propertyCount: countMap.get(owner._id.toString()) || 0,
-      createdAt: owner.createdAt
-    }));
+    const propertiesByOwner = new Map();
+    for (const prop of allProperties) {
+      const ownerId = prop.owner.toString();
+      if (!propertiesByOwner.has(ownerId)) {
+        propertiesByOwner.set(ownerId, []);
+      }
+      propertiesByOwner.get(ownerId).push({
+        id: prop._id,
+        title: prop.title,
+        propertyType: prop.propertyType,
+        description: prop.description,
+        monthlyRent: prop.monthlyRent,
+        city: prop.city,
+        address: prop.address,
+        location: prop.location,
+        rooms: prop.rooms,
+        bathrooms: prop.bathrooms,
+        areaSqFt: prop.areaSqFt,
+        furnishing: prop.furnishing,
+        preferredTenant: prop.preferredTenant,
+        facilities: prop.facilities || [],
+        isAvailable: prop.isAvailable,
+        isFlagged: prop.isFlagged,
+        images: prop.images || [],
+        createdAt: prop.createdAt
+      });
+    }
+
+    const formattedOwners = owners.map((owner) => {
+      const ownerProps = propertiesByOwner.get(owner._id.toString()) || [];
+      return {
+        id: owner._id,
+        fullName: owner.fullName,
+        email: owner.email,
+        phone: owner.phone,
+        isVerified: Boolean(owner.isVerified),
+        verificationStatus: owner.verificationStatus || 'pending',
+        verificationNote: owner.verificationNote || '',
+        hasDocument: Boolean(owner.documentReference),
+        propertyCount: ownerProps.length,
+        properties: ownerProps,
+        createdAt: owner.createdAt
+      };
+    });
 
     res.status(200).json({
       success: true,
@@ -218,11 +261,141 @@ const handleReportedProperty = async (req, res, next) => {
   }
 };
 
+// @desc    Submit a visitor support / scam report message to admin
+// @route   POST /api/admin/messages
+// @access  Public
+const createAdminMessage = async (req, res, next) => {
+  try {
+    const { senderName, senderEmail, senderPhone, subject, message } = req.body;
+
+    if (!senderName || !senderEmail || !message) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide your name, email, and message'
+      });
+    }
+
+    const adminMessage = await AdminMessage.create({
+      senderName: senderName.trim(),
+      senderEmail: senderEmail.toLowerCase().trim(),
+      senderPhone: senderPhone ? String(senderPhone).trim() : '',
+      subject: subject ? String(subject).trim() : 'Support / Scam Report',
+      message: message.trim()
+    });
+
+    // Notify admin email asynchronously (non-blocking)
+    sendAdminSupportEmail({
+      senderName: adminMessage.senderName,
+      senderEmail: adminMessage.senderEmail,
+      senderPhone: adminMessage.senderPhone,
+      subject: adminMessage.subject,
+      message: adminMessage.message
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Your message has been sent to the Admin team.',
+      adminMessage
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get all visitor support / scam messages for admin
+// @route   GET /api/admin/messages
+// @access  Private (Admin)
+const getAdminMessages = async (req, res, next) => {
+  try {
+    const messages = await AdminMessage.find({}).sort({ createdAt: -1 });
+    res.status(200).json({
+      success: true,
+      messages
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Update message status or reply to a visitor message
+// @route   PATCH /api/admin/messages/:id
+// @access  Private (Admin)
+const updateAdminMessage = async (req, res, next) => {
+  try {
+    const { status, adminReply } = req.body;
+    const msg = await AdminMessage.findById(req.params.id);
+
+    if (!msg) {
+      return res.status(404).json({ success: false, message: 'Message not found' });
+    }
+
+    if (status !== undefined) {
+      if (!['new', 'read', 'resolved'].includes(status)) {
+        return res.status(400).json({ success: false, message: 'Invalid message status' });
+      }
+      msg.status = status;
+    }
+
+    let replySent = false;
+    if (adminReply !== undefined && String(adminReply).trim()) {
+      msg.adminReply = String(adminReply).trim();
+      if (status === undefined) {
+        msg.status = 'resolved';
+      }
+      replySent = true;
+    }
+
+    await msg.save();
+
+    if (replySent) {
+      sendAdminReplyEmail({
+        to: msg.senderEmail,
+        senderName: msg.senderName,
+        originalMessage: msg.message,
+        reply: msg.adminReply
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: replySent ? 'Reply sent and saved' : 'Message status updated',
+      adminMessage: msg
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Delete an admin message
+// @route   DELETE /api/admin/messages/:id
+// @access  Private (Admin)
+const deleteAdminMessage = async (req, res, next) => {
+  try {
+    const msg = await AdminMessage.findById(req.params.id);
+    if (!msg) {
+      return res.status(404).json({ success: false, message: 'Message not found' });
+    }
+
+    await msg.deleteOne();
+
+    res.status(200).json({
+      success: true,
+      message: 'Message deleted'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getPlatformStats,
   getAllOwners,
   getOwnerDocument,
   updateOwnerVerification,
   getReportedProperties,
-  handleReportedProperty
+  handleReportedProperty,
+  createAdminMessage,
+  getAdminMessages,
+  updateAdminMessage,
+  deleteAdminMessage
 };

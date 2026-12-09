@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import {
   getMyProperties,
   togglePropertyAvailability,
@@ -15,9 +17,15 @@ import {
   resolveImageUrl
 } from '../services/api';
 import PropertyFormModal from '../components/PropertyFormModal';
+import {
+  notifyPropertiesChanged,
+  subscribePropertiesChanged,
+  subscribeEnquiriesChanged
+} from '../utils/propertySync';
 
 const OwnerDashboard = () => {
   const { owner, updateOwner } = useAuth();
+  const { t, translateOption } = useLanguage();
   const [activeTab, setActiveTab] = useState('overview');
   const [properties, setProperties] = useState([]);
   const [enquiries, setEnquiries] = useState([]);
@@ -54,8 +62,8 @@ const OwnerDashboard = () => {
     }
   }, [owner]);
 
-  const loadDashboardData = useCallback(async () => {
-    setLoadingData(true);
+  const loadDashboardData = useCallback(async (silent = false) => {
+    if (!silent) setLoadingData(true);
     try {
       const [propRes, enqRes] = await Promise.all([
         getMyProperties(),
@@ -64,14 +72,31 @@ const OwnerDashboard = () => {
       if (propRes.data.success) setProperties(propRes.data.properties || []);
       if (enqRes.data.success) setEnquiries(enqRes.data.enquiries || []);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to load dashboard data');
+      if (!silent) {
+        toast.error(err.response?.data?.message || t('dashboard.loadError'));
+      }
     } finally {
-      setLoadingData(false);
+      if (!silent) setLoadingData(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
-    loadDashboardData();
+    loadDashboardData(false);
+    const unsubProps = subscribePropertiesChanged(() => {
+      loadDashboardData(true);
+    });
+    const unsubEnquiries = subscribeEnquiriesChanged(() => {
+      loadDashboardData(true);
+    });
+    const pollId = setInterval(() => {
+      loadDashboardData(true);
+    }, 5000);
+
+    return () => {
+      unsubProps();
+      unsubEnquiries();
+      clearInterval(pollId);
+    };
   }, [loadDashboardData]);
 
   const handleOpenAdd = () => {
@@ -85,6 +110,7 @@ const OwnerDashboard = () => {
   };
 
   const handlePropertySaved = (savedProperty) => {
+    const isNew = !editingProperty && !properties.some((p) => p._id === savedProperty._id);
     setProperties((prev) => {
       const exists = prev.some((p) => p._id === savedProperty._id);
       if (exists) {
@@ -92,6 +118,10 @@ const OwnerDashboard = () => {
       }
       return [savedProperty, ...prev];
     });
+    if (isNew) {
+      setActiveTab('properties');
+    }
+    notifyPropertiesChanged({ action: isNew ? 'created' : 'updated', id: savedProperty._id });
   };
 
   const handleToggleAvailability = async (property) => {
@@ -102,9 +132,10 @@ const OwnerDashboard = () => {
         setProperties((prev) =>
           prev.map((p) => (p._id === property._id ? res.data.property : p))
         );
+        notifyPropertiesChanged({ action: 'availability', id: property._id });
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to update availability');
+      toast.error(err.response?.data?.message || t('dashboard.availabilityError'));
     }
   };
 
@@ -117,10 +148,11 @@ const OwnerDashboard = () => {
         toast.success(res.data.message);
         setProperties((prev) => prev.filter((p) => p._id !== deleteTarget._id));
         setEnquiries((prev) => prev.filter((e) => e.property?._id !== deleteTarget._id));
+        notifyPropertiesChanged({ action: 'deleted', id: deleteTarget._id });
         setDeleteTarget(null);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to delete property');
+      toast.error(err.response?.data?.message || t('dashboard.deleteError'));
     } finally {
       setDeleting(false);
     }
@@ -133,10 +165,10 @@ const OwnerDashboard = () => {
         setEnquiries((prev) =>
           prev.map((enq) => (enq._id === enquiryId ? { ...enq, status } : enq))
         );
-        toast.success('Enquiry status updated');
+        toast.success(t('dashboard.enquiryStatusUpdated'));
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to update enquiry');
+      toast.error(err.response?.data?.message || t('dashboard.enquiryStatusError'));
     }
   };
 
@@ -145,10 +177,10 @@ const OwnerDashboard = () => {
       const res = await deleteEnquiry(enquiryId);
       if (res.data.success) {
         setEnquiries((prev) => prev.filter((enq) => enq._id !== enquiryId));
-        toast.success('Enquiry removed');
+        toast.success(t('dashboard.enquiryDeleted'));
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to delete enquiry');
+      toast.error(err.response?.data?.message || t('dashboard.enquiryDeleteError'));
     }
   };
 
@@ -168,7 +200,7 @@ const OwnerDashboard = () => {
       }
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Unable to load verification document');
+      toast.error(err.response?.data?.message || t('dashboard.docError'));
     } finally {
       setLoadingDoc(false);
     }
@@ -192,7 +224,7 @@ const OwnerDashboard = () => {
         toast.success(res.data.message);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to update profile');
+      toast.error(err.response?.data?.message || t('dashboard.profileError'));
     } finally {
       setSavingProfile(false);
     }
@@ -201,7 +233,7 @@ const OwnerDashboard = () => {
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
     if (passwordForm.newPassword !== passwordForm.confirmNewPassword) {
-      return toast.error('New passwords do not match');
+      return toast.error(t('dashboard.passwordMismatch'));
     }
     setSavingPassword(true);
     try {
@@ -214,7 +246,7 @@ const OwnerDashboard = () => {
         setPasswordForm({ currentPassword: '', newPassword: '', confirmNewPassword: '' });
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to change password');
+      toast.error(err.response?.data?.message || t('dashboard.passwordError'));
     } finally {
       setSavingPassword(false);
     }
@@ -225,30 +257,36 @@ const OwnerDashboard = () => {
 
   const verificationLabel =
     owner?.verificationStatus === 'approved'
-      ? '✓ ID Approved'
+      ? t('dashboard.idApprovedBadge')
       : owner?.verificationStatus === 'rejected'
-      ? '✕ ID Rejected'
-      : '⏳ ID Review Pending';
+      ? t('dashboard.idRejectedBadge')
+      : null;
 
   const verificationClass =
     owner?.verificationStatus === 'approved'
       ? 'badge-verified'
       : owner?.verificationStatus === 'rejected'
       ? 'badge-unverified'
-      : 'badge-pending';
+      : '';
+
+  const getStatusLabel = (status) => {
+    if (status === 'read') return t('dashboard.statusRead');
+    if (status === 'replied') return t('dashboard.statusReplied');
+    return t('dashboard.statusNew');
+  };
 
   return (
     <div className="dashboard-container dashboard-wide">
       <div className="dashboard-header">
         <div>
-          <h2>Owner Dashboard</h2>
+          <h2>{t('dashboard.title')}</h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem' }}>
-            Welcome back, <strong>{owner?.fullName}</strong> — manage your properties, enquiries, and profile
+            {t('dashboard.welcome', { name: owner?.fullName || '' })}
           </p>
         </div>
         <div className="dashboard-actions">
           <button onClick={handleOpenAdd} className="btn btn-primary" style={{ width: 'auto' }}>
-            + Add Property
+            {t('dashboard.addProperty')}
           </button>
         </div>
       </div>
@@ -260,29 +298,31 @@ const OwnerDashboard = () => {
           className={`tab-btn ${activeTab === 'overview' ? 'active' : ''}`}
           onClick={() => setActiveTab('overview')}
         >
-          Overview
+          {t('dashboard.tabOverview')}
         </button>
         <button
           type="button"
           className={`tab-btn ${activeTab === 'properties' ? 'active' : ''}`}
           onClick={() => setActiveTab('properties')}
         >
-          My Properties ({properties.length})
+          {t('dashboard.tabProperties', { count: properties.length })}
         </button>
         <button
           type="button"
           className={`tab-btn ${activeTab === 'enquiries' ? 'active' : ''}`}
           onClick={() => setActiveTab('enquiries')}
         >
-          Enquiries ({enquiries.length})
-          {newEnquiriesCount > 0 && <span className="tab-pill">{newEnquiriesCount} new</span>}
+          {t('dashboard.tabEnquiries', { count: enquiries.length })}
+          {newEnquiriesCount > 0 && (
+            <span className="tab-pill">{t('dashboard.newBadge', { count: newEnquiriesCount })}</span>
+          )}
         </button>
         <button
           type="button"
           className={`tab-btn ${activeTab === 'profile' ? 'active' : ''}`}
           onClick={() => setActiveTab('profile')}
         >
-          Profile & Security
+          {t('dashboard.tabProfile')}
         </button>
       </div>
 
@@ -291,19 +331,19 @@ const OwnerDashboard = () => {
         <div className="dashboard-section-stack">
           <div className="stats-grid">
             <div className="stat-card">
-              <span className="stat-label">Total Properties</span>
+              <span className="stat-label">{t('dashboard.totalProperties')}</span>
               <strong className="stat-value">{properties.length}</strong>
             </div>
             <div className="stat-card">
-              <span className="stat-label">Available Listings</span>
+              <span className="stat-label">{t('dashboard.availableListings')}</span>
               <strong className="stat-value">{availableCount}</strong>
             </div>
             <div className="stat-card">
-              <span className="stat-label">Total Enquiries</span>
+              <span className="stat-label">{t('dashboard.totalEnquiries')}</span>
               <strong className="stat-value">{enquiries.length}</strong>
             </div>
             <div className="stat-card">
-              <span className="stat-label">Unread Enquiries</span>
+              <span className="stat-label">{t('dashboard.unreadEnquiries')}</span>
               <strong className="stat-value">{newEnquiriesCount}</strong>
             </div>
           </div>
@@ -311,45 +351,49 @@ const OwnerDashboard = () => {
           <div className="profile-card">
             <div className="section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
               <div>
-                <h3>Account Summary</h3>
-                <p>Verification and contact details visible to tenants</p>
+                <h3>{t('dashboard.accountSummary')}</h3>
+                <p>{t('dashboard.accountSubtitle')}</p>
               </div>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={() => setActiveTab('profile')}
               >
-                Edit Profile
+                {t('dashboard.editProfile')}
               </button>
             </div>
 
             <div className="info-grid">
               <div className="info-item">
-                <span className="info-label">Full Name</span>
+                <span className="info-label">{t('dashboard.fullName')}</span>
                 <span className="info-value">{owner?.fullName || '-'}</span>
               </div>
               <div className="info-item">
-                <span className="info-label">Email Address</span>
+                <span className="info-label">{t('dashboard.emailAddress')}</span>
                 <span className="info-value">{owner?.email || '-'}</span>
               </div>
               <div className="info-item">
-                <span className="info-label">Phone Number</span>
+                <span className="info-label">{t('dashboard.phoneNumber')}</span>
                 <span className="info-value">{owner?.phone || '-'}</span>
               </div>
               <div className="info-item">
-                <span className="info-label">Email & ID Verification</span>
+                <span className="info-label">
+                  {verificationLabel ? t('dashboard.emailAndIdVerification') : t('dashboard.emailVerification')}
+                </span>
                 <div className="info-value" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <span className={`badge ${owner?.isVerified ? 'badge-verified' : 'badge-unverified'}`}>
-                    {owner?.isVerified ? '✓ Email Verified' : '⚠ Unverified'}
+                    {owner?.isVerified ? t('dashboard.emailVerifiedBadge') : t('dashboard.unverifiedBadge')}
                   </span>
-                  <span className={`badge ${verificationClass}`}>{verificationLabel}</span>
+                  {verificationLabel && (
+                    <span className={`badge ${verificationClass}`}>{verificationLabel}</span>
+                  )}
                 </div>
               </div>
             </div>
 
             {owner?.verificationNote && (
               <div className="verification-note-box">
-                <strong>Admin Review Note:</strong> {owner.verificationNote}
+                <strong>{t('dashboard.adminNote')}</strong> {owner.verificationNote}
               </div>
             )}
           </div>
@@ -361,21 +405,21 @@ const OwnerDashboard = () => {
         <div className="owner-properties-section">
           <div className="section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
             <div>
-              <h3>My Listed Properties</h3>
-              <p>Manage pricing, availability, photos, and details of your listings.</p>
+              <h3>{t('dashboard.myListedProperties')}</h3>
+              <p>{t('dashboard.myListedSubtitle')}</p>
             </div>
             <button type="button" className="btn btn-primary btn-sm" onClick={handleOpenAdd}>
-              + Add Property
+              {t('dashboard.addProperty')}
             </button>
           </div>
 
           {loadingData ? (
-            <div className="page-loading">Loading your properties...</div>
+            <div className="page-loading">{t('dashboard.loadingProperties')}</div>
           ) : properties.length === 0 ? (
             <div className="empty-state-box">
-              <p>You haven't added any properties yet.</p>
+              <p>{t('dashboard.noPropertiesTitle')}</p>
               <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>
-                Click <strong>"+ Add Property"</strong> to publish your first room, flat, or hostel.
+                {t('dashboard.noPropertiesHint')}
               </p>
             </div>
           ) : (
@@ -393,41 +437,45 @@ const OwnerDashboard = () => {
 
                   <div className="owner-property-info">
                     <div className="owner-property-badges">
-                      <span className="badge badge-type">{property.propertyType}</span>
+                      <span className="badge badge-type">
+                        {translateOption('propertyTypes', property.propertyType)}
+                      </span>
                       <span className={`badge ${property.isAvailable ? 'badge-verified' : 'badge-unverified'}`}>
-                        {property.isAvailable ? 'Available' : 'Unavailable'}
+                        {property.isAvailable ? t('card.available') : t('card.unavailable')}
                       </span>
                     </div>
                     <h4>{property.title}</h4>
                     <p className="owner-property-meta">
-                      📍 {property.address}, {property.city} • <strong>Rs. {Number(property.monthlyRent).toLocaleString('en-NP')}/mo</strong> • {property.rooms} {property.rooms === 1 ? 'Room' : 'Rooms'}
+                      📍 {property.address}, {property.city} •{' '}
+                      <strong>Rs. {Number(property.monthlyRent).toLocaleString('en-NP')}{t('card.perMonth')}</strong> •{' '}
+                      {property.rooms} {property.rooms === 1 ? t('card.room') : t('card.rooms')}
                     </p>
                   </div>
 
                   <div className="owner-property-actions">
                     <Link to={`/properties/${property._id}`} className="btn btn-secondary btn-sm">
-                      View
+                      {t('common.view')}
                     </Link>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={() => handleToggleAvailability(property)}
                     >
-                      {property.isAvailable ? 'Mark Unavailable' : 'Mark Available'}
+                      {property.isAvailable ? t('dashboard.markUnavailable') : t('dashboard.markAvailable')}
                     </button>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
                       onClick={() => handleOpenEdit(property)}
                     >
-                      Edit
+                      {t('common.edit')}
                     </button>
                     <button
                       type="button"
                       className="btn btn-danger btn-sm"
                       onClick={() => setDeleteTarget(property)}
                     >
-                      Delete
+                      {t('common.delete')}
                     </button>
                   </div>
                 </div>
@@ -441,17 +489,17 @@ const OwnerDashboard = () => {
       {activeTab === 'enquiries' && (
         <div className="owner-properties-section">
           <div className="section-header">
-            <h3>Visitor Enquiries</h3>
-            <p>Messages submitted by prospective tenants interested in your properties.</p>
+            <h3>{t('dashboard.visitorEnquiries')}</h3>
+            <p>{t('dashboard.visitorEnquiriesSubtitle')}</p>
           </div>
 
           {loadingData ? (
-            <div className="page-loading">Loading enquiries...</div>
+            <div className="page-loading">{t('dashboard.loadingEnquiries')}</div>
           ) : enquiries.length === 0 ? (
             <div className="empty-state-box">
-              <p>No enquiries received yet.</p>
+              <p>{t('dashboard.noEnquiriesTitle')}</p>
               <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>
-                Visitor messages from your property pages will appear here.
+                {t('dashboard.noEnquiriesHint')}
               </p>
             </div>
           ) : (
@@ -463,15 +511,15 @@ const OwnerDashboard = () => {
                       <h4>
                         {enq.visitorName}
                         <span className={`badge enquiry-status-${enq.status}`} style={{ marginLeft: '0.6rem' }}>
-                          {enq.status.toUpperCase()}
+                          {getStatusLabel(enq.status)}
                         </span>
                       </h4>
                       <p className="enquiry-property-ref">
-                        Property:{' '}
+                        {t('dashboard.propertyRef')}{' '}
                         {enq.property ? (
                           <Link to={`/properties/${enq.property._id}`}>{enq.property.title}</Link>
                         ) : (
-                          'Deleted property'
+                          t('dashboard.deletedProperty')
                         )}{' '}
                         • {new Date(enq.createdAt).toLocaleString()}
                       </p>
@@ -483,16 +531,16 @@ const OwnerDashboard = () => {
                         value={enq.status}
                         onChange={(e) => handleEnquiryStatusChange(enq._id, e.target.value)}
                       >
-                        <option value="new">New</option>
-                        <option value="read">Read</option>
-                        <option value="replied">Replied</option>
+                        <option value="new">{t('dashboard.statusNew')}</option>
+                        <option value="read">{t('dashboard.statusRead')}</option>
+                        <option value="replied">{t('dashboard.statusReplied')}</option>
                       </select>
                       <button
                         type="button"
                         className="btn btn-danger btn-sm"
                         onClick={() => handleDeleteEnquiry(enq._id)}
                       >
-                        Delete
+                        {t('common.delete')}
                       </button>
                     </div>
                   </div>
@@ -514,10 +562,10 @@ const OwnerDashboard = () => {
       {activeTab === 'profile' && (
         <div className="profile-security-grid">
           <div className="profile-card">
-            <h3>Profile & Verification Document</h3>
+            <h3>{t('dashboard.profileAndDoc')}</h3>
             <form onSubmit={handleProfileSubmit} className="auth-form">
               <div className="form-group">
-                <label htmlFor="profileName">Full Name</label>
+                <label htmlFor="profileName">{t('dashboard.fullName')}</label>
                 <input
                   id="profileName"
                   className="form-input"
@@ -529,7 +577,7 @@ const OwnerDashboard = () => {
               </div>
 
               <div className="form-group">
-                <label htmlFor="profileEmail">Email Address</label>
+                <label htmlFor="profileEmail">{t('dashboard.emailAddress')}</label>
                 <input
                   id="profileEmail"
                   className="form-input"
@@ -539,7 +587,7 @@ const OwnerDashboard = () => {
               </div>
 
               <div className="form-group">
-                <label htmlFor="profilePhone">Phone Number</label>
+                <label htmlFor="profilePhone">{t('dashboard.phoneNumber')}</label>
                 <input
                   id="profilePhone"
                   className="form-input"
@@ -550,9 +598,11 @@ const OwnerDashboard = () => {
               </div>
 
               <div className="form-group">
-                <label>Current Verification Document</label>
+                <label>{t('dashboard.currentDoc')}</label>
                 <div className="doc-status-row">
-                  <span className={`badge ${verificationClass}`}>{verificationLabel}</span>
+                  {verificationLabel && (
+                    <span className={`badge ${verificationClass}`}>{verificationLabel}</span>
+                  )}
                   {owner?.hasDocument ? (
                     <button
                       type="button"
@@ -560,18 +610,18 @@ const OwnerDashboard = () => {
                       onClick={handleViewDocument}
                       disabled={loadingDoc}
                     >
-                      {loadingDoc ? 'Opening...' : 'View Uploaded Document'}
+                      {loadingDoc ? t('dashboard.openingDoc') : t('dashboard.viewUploadedDoc')}
                     </button>
                   ) : (
                     <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                      No document uploaded yet
+                      {t('dashboard.noDocUploaded')}
                     </span>
                   )}
                 </div>
               </div>
 
               <div className="form-group">
-                <label htmlFor="replaceDoc">Upload / Replace Verification Document (PDF/JPG/PNG)</label>
+                <label htmlFor="replaceDoc">{t('dashboard.replaceDoc')}</label>
                 <input
                   id="replaceDoc"
                   type="file"
@@ -582,16 +632,16 @@ const OwnerDashboard = () => {
               </div>
 
               <button type="submit" className="btn btn-primary" disabled={savingProfile}>
-                {savingProfile ? 'Saving Changes...' : 'Save Profile'}
+                {savingProfile ? t('dashboard.savingChanges') : t('dashboard.saveProfile')}
               </button>
             </form>
           </div>
 
           <div className="profile-card">
-            <h3>Change Password</h3>
+            <h3>{t('dashboard.changePassword')}</h3>
             <form onSubmit={handlePasswordSubmit} className="auth-form">
               <div className="form-group">
-                <label htmlFor="currentPassword">Current Password</label>
+                <label htmlFor="currentPassword">{t('dashboard.currentPassword')}</label>
                 <input
                   id="currentPassword"
                   type="password"
@@ -603,7 +653,7 @@ const OwnerDashboard = () => {
               </div>
 
               <div className="form-group">
-                <label htmlFor="newOwnerPassword">New Password</label>
+                <label htmlFor="newOwnerPassword">{t('dashboard.newPassword')}</label>
                 <input
                   id="newOwnerPassword"
                   type="password"
@@ -616,7 +666,7 @@ const OwnerDashboard = () => {
               </div>
 
               <div className="form-group">
-                <label htmlFor="confirmOwnerPassword">Confirm New Password</label>
+                <label htmlFor="confirmOwnerPassword">{t('dashboard.confirmNewPassword')}</label>
                 <input
                   id="confirmOwnerPassword"
                   type="password"
@@ -629,7 +679,7 @@ const OwnerDashboard = () => {
               </div>
 
               <button type="submit" className="btn btn-primary" disabled={savingPassword}>
-                {savingPassword ? 'Updating...' : 'Update Password'}
+                {savingPassword ? t('dashboard.updating') : t('dashboard.updatePassword')}
               </button>
             </form>
           </div>
@@ -648,37 +698,46 @@ const OwnerDashboard = () => {
       )}
 
       {/* Delete Confirmation Modal */}
-      {deleteTarget && (
-        <div className="modal-backdrop" onClick={() => setDeleteTarget(null)}>
-          <div className="modal-dialog modal-sm" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3>Delete Property</h3>
-              <button type="button" className="modal-close-btn" onClick={() => setDeleteTarget(null)}>
-                ✕
-              </button>
+      {deleteTarget &&
+        createPortal(
+          <div className="modal-backdrop" onClick={() => setDeleteTarget(null)}>
+            <div className="modal-dialog modal-sm" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <h3>{t('dashboard.deletePropertyTitle')}</h3>
+                <button
+                  type="button"
+                  className="modal-close-btn"
+                  onClick={() => setDeleteTarget(null)}
+                  aria-label={t('common.close')}
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="modal-body">
+                <p>{t('dashboard.deleteConfirmBody', { title: deleteTarget.title })}</p>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ width: 'auto' }}
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={handleConfirmDeleteProperty}
+                  disabled={deleting}
+                >
+                  {deleting ? t('dashboard.deleting') : t('dashboard.confirmDelete')}
+                </button>
+              </div>
             </div>
-            <div className="modal-body">
-              <p>
-                Are you sure you want to permanently delete <strong>{deleteTarget.title}</strong>?
-                All images and enquiries associated with this listing will also be deleted.
-              </p>
-            </div>
-            <div className="modal-footer">
-              <button type="button" className="btn btn-secondary" style={{ width: 'auto' }} onClick={() => setDeleteTarget(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleConfirmDeleteProperty}
-                disabled={deleting}
-              >
-                {deleting ? 'Deleting...' : 'Confirm Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

@@ -1,4 +1,4 @@
-import { createContext, useState, useEffect, useContext } from 'react';
+import { createContext, useState, useEffect, useContext, useCallback } from 'react';
 import { getMe } from '../services/api';
 
 const AuthContext = createContext();
@@ -6,6 +6,7 @@ const AuthContext = createContext();
 export const AuthProvider = ({ children }) => {
   const [owner, setOwner] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -28,6 +29,7 @@ export const AuthProvider = ({ children }) => {
 
   const login = (token, ownerData) => {
     localStorage.setItem('ownerToken', token);
+    setIsLoggingOut(false);
     setOwner(ownerData);
   };
 
@@ -37,11 +39,18 @@ export const AuthProvider = ({ children }) => {
 
   const logout = () => {
     localStorage.removeItem('ownerToken');
+    setIsLoggingOut(true);
     setOwner(null);
   };
 
+  const clearLogoutState = useCallback(() => {
+    setIsLoggingOut(false);
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ owner, login, logout, updateOwner, loading }}>
+    <AuthContext.Provider
+      value={{ owner, login, logout, updateOwner, loading, isLoggingOut, clearLogoutState }}
+    >
       {children}
     </AuthContext.Provider>
   );
