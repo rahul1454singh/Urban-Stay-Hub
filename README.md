@@ -67,6 +67,7 @@ Visitors can discover verified rental listings (Rooms, Flats, Hostels, Apartment
 Urban-Stay-Hub/
 ├── README.md
 ├── backend/
+│   ├── vercel.json                 # Vercel serverless routing config
 │   ├── config/
 │   │   └── db.js                   # MongoDB connection
 │   ├── controllers/
@@ -224,7 +225,7 @@ npm install
 ```
 Create `frontend/.env`:
 ```env
-VITE_API_BASE_URL=http://localhost:5000/api
+VITE_API_URL=http://localhost:5000/api
 ```
 Start the Vite dev server (`http://localhost:5173`):
 ```bash
@@ -273,70 +274,53 @@ npm run build
 ### Frontend (`frontend/.env`)
 | Variable | Required | Description |
 | --- | --- | --- |
-| `VITE_API_BASE_URL` | Yes | Backend API URL ending with `/api` (e.g. `https://your-backend.onrender.com/api`) |
+| `VITE_API_URL` | Yes | Backend API base URL (e.g. `https://urban-stay-hub.vercel.app` or `https://urban-stay-hub.vercel.app/api`; `VITE_API_BASE_URL` is also supported) |
 
 ---
 
-## Deploying to Vercel (Production Guide)
+## Deploying to Vercel (Two Standalone Projects)
 
-Urban Stay Hub has two parts:
-1. **`frontend/`** — React + Vite single-page application (**deploy on Vercel**).
-2. **`backend/`** — Express + MongoDB REST API with Multer disk temp uploads and private verification document storage (**deploy on a persistent Node host like Render, Railway, or Fly.io**).
+Urban Stay Hub is configured to deploy as **two separate standalone Vercel projects** from this single repository:
+1. **Backend Project** (`Root Directory: backend`) — Express 5 Serverless API (`backend/vercel.json` → `backend/server.js`)
+2. **Frontend Project** (`Root Directory: frontend`) — React + Vite SPA (`frontend/vercel.json`)
 
-> **Important note on the Backend & Vercel:**
-> Do **not** deploy `backend/` as a Vercel Serverless Function as-is: `backend/middlewares/uploadMiddleware.js` writes Multer temp files into `backend/uploads/temp` (which fails on Vercel's read-only serverless filesystem) and `backend/utils/documentStorage.js` stores owner verification documents on local disk (which is ephemeral on serverless functions). Host `backend/` on **Render**, **Railway**, or **Fly.io** (with Cloudinary enabled for property images), and host `frontend/` on **Vercel**.
-
-### Step 1: Deploy the Backend (Render / Railway / Fly.io)
-1. Push your latest code to GitHub (`rahul1454singh/Urban-Stay-Hub`).
-2. Create a new **Web Service** connected to your GitHub repo:
-   - **Root Directory:** `backend`
-   - **Build Command:** `npm install`
-   - **Start Command:** `npm start`
-3. Add all required environment variables from the [Backend reference](#backend-backendenv):
+### Project 1: Deploy Backend on Vercel (`Root Directory: backend`)
+1. Go to [vercel.com](https://vercel.com) → **Add New… → Project** and import `Urban-Stay-Hub`.
+2. Set **Root Directory** to `backend` (Framework Preset: **Other**).
+3. Add all required **Environment Variables** in Vercel:
    - `NODE_ENV=production`
-   - `MONGODB_URI=<your-mongodb-atlas-uri>` (allow network access `0.0.0.0/0` or your host IPs in MongoDB Atlas)
+   - `MONGODB_URI=<your-mongodb-atlas-uri>` (allow network access `0.0.0.0/0` in MongoDB Atlas for Vercel serverless IPs)
    - `JWT_SECRET=<strong-random-secret>`
    - `JWT_EXPIRES_IN=7d`
-   - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
+   - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` *(strongly recommended on Vercel so both property images and owner verification documents persist across serverless cold starts; otherwise local temp files live in `/tmp`)*
    - `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `FROM_EMAIL`
    - `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_FULL_NAME`, `ADMIN_PHONE`
-   - Leave `CORS_ORIGIN` ready to update once you get your Vercel domain (or temporarily set `*` only during testing, then lock it to your exact Vercel URL).
-4. After deployment, verify the backend is live:
+   - `CORS_ORIGIN` *(set once your frontend Vercel URL is live, e.g. `https://your-frontend.vercel.app`)*
+4. Deploy and verify:
    ```text
+   GET https://<your-backend-domain>/
    GET https://<your-backend-domain>/api/health
-   # Expected: { "success": true, "message": "Urban Stay Hub API is running" }
+   # Expected: { "success": true, "status": "ok", "message": "Urban Stay Hub API is running" }
    ```
 
-### Step 2: Deploy the Frontend on Vercel
-1. Go to [vercel.com](https://vercel.com) → **Add New… → Project** and import your GitHub repository (`Urban-Stay-Hub`).
-2. Configure the **Project Settings**:
+### Project 2: Deploy Frontend on Vercel (`Root Directory: frontend`)
+1. Go to [vercel.com](https://vercel.com) → **Add New… → Project** and import `Urban-Stay-Hub` a second time.
+2. Configure **Project Settings**:
    - **Framework Preset:** `Vite`
    - **Root Directory:** `frontend`
    - **Build Command:** `npm run build`
    - **Output Directory:** `dist`
 3. Add the **Environment Variable** in Vercel:
-   - **Name:** `VITE_API_BASE_URL`
-   - **Value:** `https://<your-backend-domain>/api` (no trailing slash)
-4. **SPA Routing:** `frontend/vercel.json` is already included in the repository:
-   ```json
-   {
-     "rewrites": [
-       {
-         "source": "/(.*)",
-         "destination": "/index.html"
-       }
-     ]
-   }
-   ```
-   This ensures direct visits and page refreshes on `/properties`, `/properties/:id`, `/dashboard`, `/admin`, `/login`, `/register`, `/verify-otp`, and `/forgot-password` serve `index.html` instead of returning `404`.
+   - **Name:** `VITE_API_URL`
+   - **Value:** `https://<your-backend-domain>` (or `https://<your-backend-domain>/api`)
+4. **SPA Routing:** `frontend/vercel.json` is already included (`/(.*) -> /index.html`), so direct visits and page refreshes on `/properties/:id`, `/dashboard`, `/admin`, `/login`, `/register`, `/verify-otp`, and `/forgot-password` work cleanly.
 5. Click **Deploy**.
 
-### Step 3: Connect CORS Between Vercel and Backend
-1. Copy your deployed Vercel URL (for example `https://urban-stay-hub.vercel.app` — no trailing slash).
-2. In your backend host's environment variables, set:
+### Step 3: Connect CORS Between Frontend & Backend
+1. Copy your deployed **frontend** Vercel URL (for example `https://urban-stay-hub-web.vercel.app`).
+2. In your **backend** Vercel project → **Settings → Environment Variables**, set:
    ```env
-   CORS_ORIGIN=https://urban-stay-hub.vercel.app
+   CORS_ORIGIN=https://urban-stay-hub-web.vercel.app
    ```
-   *(If you use Vercel preview URLs or a custom domain too, separate multiple origins with commas: `https://urban-stay-hub.vercel.app,https://yourdomain.com`.)*
-3. Redeploy/restart the backend service so the new `CORS_ORIGIN` takes effect.
-4. Test registering, logging in, browsing `/properties`, and visiting `/properties/:id` directly in the browser on your Vercel URL.
+   *(Separate multiple origins with commas if you have a custom domain as well.)*
+3. Redeploy the backend project so the updated `CORS_ORIGIN` takes effect.

@@ -1,8 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { v2: cloudinary } = require('cloudinary');
-
-const UPLOADS_ROOT = path.resolve(__dirname, '..', 'uploads');
+const { UPLOADS_ROOT } = require('../utils/documentStorage');
 
 const getCloudinaryCredentials = () => {
   const cloud_name = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();

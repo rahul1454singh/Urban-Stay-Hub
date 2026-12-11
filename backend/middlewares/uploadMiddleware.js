@@ -1,16 +1,40 @@
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
-// Ensure temp directory exists
-const tempDir = path.join(__dirname, '..', 'uploads', 'temp');
-if (!fs.existsSync(tempDir)) {
-  fs.mkdirSync(tempDir, { recursive: true });
-}
+// Resolve a writable temp directory lazily (Vercel serverless only allows writes under /tmp)
+const getTempDir = () => {
+  if (process.env.VERCEL) {
+    return path.join(os.tmpdir(), 'urban-stay-hub', 'temp');
+  }
+  return path.join(__dirname, '..', 'uploads', 'temp');
+};
+
+const ensureWritableTempDir = () => {
+  const preferred = getTempDir();
+  try {
+    if (!fs.existsSync(preferred)) {
+      fs.mkdirSync(preferred, { recursive: true });
+    }
+    return preferred;
+  } catch {
+    const fallback = path.join(os.tmpdir(), 'urban-stay-hub', 'temp');
+    if (!fs.existsSync(fallback)) {
+      fs.mkdirSync(fallback, { recursive: true });
+    }
+    return fallback;
+  }
+};
 
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
-    cb(null, tempDir);
+    try {
+      const dir = ensureWritableTempDir();
+      cb(null, dir);
+    } catch (err) {
+      cb(err);
+    }
   },
   filename: function (req, file, cb) {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);

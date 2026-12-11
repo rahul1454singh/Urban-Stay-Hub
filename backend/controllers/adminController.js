@@ -2,7 +2,7 @@ const Owner = require('../models/Owner');
 const Property = require('../models/Property');
 const Enquiry = require('../models/Enquiry');
 const AdminMessage = require('../models/AdminMessage');
-const { resolveVerificationDocumentPath } = require('../utils/documentStorage');
+const { sendVerificationDocumentResponse } = require('../utils/documentStorage');
 const { deletePropertyImages } = require('../services/cloudinaryService');
 const { sendAdminSupportEmail, sendAdminReplyEmail } = require('../services/emailService');
 
@@ -142,12 +142,11 @@ const getOwnerDocument = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'No verification document found for this owner' });
     }
 
-    const filePath = resolveVerificationDocumentPath(owner.documentReference);
-    if (!filePath) {
-      return res.status(404).json({ success: false, message: 'Document file does not exist on server' });
-    }
-
-    return res.sendFile(filePath);
+    return await sendVerificationDocumentResponse(
+      res,
+      owner.documentReference,
+      'No verification document found for this owner'
+    );
   } catch (error) {
     next(error);
   }

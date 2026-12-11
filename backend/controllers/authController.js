@@ -6,8 +6,8 @@ const { sendOTPEmail } = require('../services/emailService');
 const generateToken = require('../utils/generateToken');
 const {
   storeVerificationDocument,
-  resolveVerificationDocumentPath,
-  removeVerificationDocument
+  removeVerificationDocument,
+  sendVerificationDocumentResponse
 } = require('../utils/documentStorage');
 
 const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
@@ -74,7 +74,7 @@ const registerOwner = async (req, res, next) => {
     const otp = generateOTP();
     const otpHash = await bcrypt.hash(otp, 10);
 
-    const documentReference = req.file ? storeVerificationDocument(req.file, fullName) : null;
+    const documentReference = req.file ? await storeVerificationDocument(req.file, fullName) : null;
 
     await Verification.deleteMany({ email: normalizedEmail, purpose: 'REGISTRATION' });
 
@@ -398,7 +398,7 @@ const updateProfile = async (req, res, next) => {
 
     if (req.file) {
       const oldDoc = owner.documentReference;
-      owner.documentReference = storeVerificationDocument(req.file, owner.fullName);
+      owner.documentReference = await storeVerificationDocument(req.file, owner.fullName);
       owner.verificationStatus = 'pending';
       owner.verificationNote = '';
       if (oldDoc) removeVerificationDocument(oldDoc);
@@ -465,12 +465,11 @@ const getOwnDocument = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'No verification document uploaded' });
     }
 
-    const filePath = resolveVerificationDocumentPath(owner.documentReference);
-    if (!filePath) {
-      return res.status(404).json({ success: false, message: 'Verification document file not found on server' });
-    }
-
-    return res.sendFile(filePath);
+    return await sendVerificationDocumentResponse(
+      res,
+      owner.documentReference,
+      'No verification document uploaded'
+    );
   } catch (error) {
     next(error);
   }

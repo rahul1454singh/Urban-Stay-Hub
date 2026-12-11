@@ -1,19 +1,45 @@
 const mongoose = require('mongoose');
 
-const connectDB = async () => {
-  try {
-    if (!process.env.MONGODB_URI) {
-      console.warn(' MONGODB_URI is not defined in the environment variables. Skipping database connection.');
-      return;
-    }
+let cached = global._mongooseCache;
+if (!cached) {
+  cached = global._mongooseCache = { conn: null, promise: null };
+}
 
-    const conn = await mongoose.connect(process.env.MONGODB_URI);
-    console.log(` MongoDB Connected: ${conn.connection.host}`);
-  } catch (error) {
-    console.error(` MongoDB Connection Error: ${error.message}`);
-    // Do not exit process if DB fails, allow API to still start for health checks
-    // process.exit(1); 
+const connectDB = async () => {
+  if (mongoose.connection.readyState === 1) {
+    cached.conn = mongoose;
+    return mongoose;
   }
+
+  if (cached.conn && mongoose.connection.readyState === 1) {
+    return cached.conn;
+  }
+
+  const uri = (process.env.MONGODB_URI || '').trim();
+  if (!uri) {
+    console.warn('MONGODB_URI is not defined in the environment variables. Skipping database connection.');
+    return null;
+  }
+
+  if (!cached.promise) {
+    cached.promise = mongoose
+      .connect(uri, {
+        bufferCommands: false,
+        serverSelectionTimeoutMS: 10000
+      })
+      .then((mongooseInstance) => {
+        console.log(`MongoDB Connected: ${mongooseInstance.connection.host}`);
+        return mongooseInstance;
+      })
+      .catch((error) => {
+        cached.promise = null;
+        console.error(`MongoDB Connection Error: ${error.message}`);
+        return null;
+      });
+  }
+
+  cached.conn = await cached.promise;
+  return cached.conn;
 };
 
 module.exports = connectDB;
